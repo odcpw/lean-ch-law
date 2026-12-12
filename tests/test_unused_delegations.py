@@ -203,6 +203,86 @@ def test_repealed_order_is_ignored():
     assert _sites([law]) == []
 
 
+def test_title_stem_does_not_collide_on_shared_prefix():
+    # "Bundespersonalgesetz vom 24. März 2000" must not swallow "Bundesgesetzes vom 24. März 2000"
+    bpg = _statute("172.220.1", [_art("9", ORDER)], title="Bundespersonalgesetz vom 24. März 2000 (BPG)", abbr="BPG")
+    other = _statute("194.1", [_art("9", ORDER)],
+                     title="Bundesgesetz vom 24. März 2000 über die Pflege des Erscheinungsbildes", abbr="")
+    pre = ("Der Schweizerische Bundesrat, gestützt auf Artikel 9 des Bundesgesetzes vom 24. März 2000 "
+           "[[SR:194.1]] über die Pflege des Erscheinungsbildes, verordnet:")
+    idx = ud.Index({"172.220.1": bpg, "194.1": other})
+    assert idx.ingress_links(_ord("194.11", pre)) == {"194.1": {"9"}}
+
+
+def test_non_statute_marker_stops_article_bleed_and_strips_sr_numbers():
+    law = _statute("10", [_art("5", ORDER), _art("9", "Text.")])
+    parent_ord = _ord("10.1", "Der Schweizerische Bundesrat verordnet:", abbr="VOX")
+    pre = ("Das Departement, gestützt auf Artikel 5 der Verordnung [[SR:10.1]] "
+           "und Artikel 9 des Veloweggesetzes [[SR:10]], verordnet:")
+    idx = ud.Index({"10": law, "10.1": parent_ord})
+    assert idx.ingress_links(_ord("10.11", pre)) == {"10": {"9"}}
+
+
+def test_sentence_range_endpoints_do_not_cite_articles():
+    law = _statute("10", [_art("1", ORDER), _art("3", ORDER), _art("5", "Text.")])
+    pre = "Der Schweizerische Bundesrat, gestützt auf Artikel 5 Absatz 1 Sätze 1–3 des Veloweggesetzes (VWG), verordnet:"
+    assert _sites([law, _ord("10.1", pre)]) == [
+        ("delegationUncited", "SR 10 Art. 1"),
+        ("delegationUncited", "SR 10 Art. 3"),
+    ]
+
+
+def test_sentence_number_stops_before_next_article_with_subdivision():
+    law = _statute("10", [_art("2", ORDER), _art("5", "Text."), _art("19", ORDER), _art("19a", ORDER)])
+    pre = ("Der Schweizerische Bundesrat, gestützt auf Artikel 5 Absatz 1 Satz 1 und 19 Absatz 2 "
+           "sowie Artikel 5 Absatz 2 Satz 1 und 19a des Veloweggesetzes (VWG), verordnet:")
+    idx = ud.Index({"10": law})
+    assert idx.ingress_links(_ord("10.1", pre)) == {"10": {"5", "19", "19a"}}
+
+
+def test_same_date_shared_prefix_titles_are_disambiguated():
+    hfkg = _statute("414.20", [_art("9", ORDER)],
+                    title="Bundesgesetz vom 30. September 2011 über die Förderung der Hochschulen "
+                          "und die Koordination im schweizerischen Hochschulbereich (HFKG)", abbr="HFKG")
+    kjfg = _statute("446.1", [_art("9", ORDER)],
+                    title="Bundesgesetz vom 30. September 2011 über die Förderung der ausserschulischen "
+                          "Arbeit mit Kindern und Jugendlichen (KJFG)", abbr="KJFG")
+    idx = ud.Index({"414.20": hfkg, "446.1": kjfg})
+    pre_h = ("Der Schweizerische Bundesrat, gestützt auf Artikel 9 des Bundesgesetzes vom 30. September 2011 "
+             "über die Förderung der Hochschulen und die Koordination, verordnet:")
+    pre_k = ("Der Schweizerische Bundesrat, gestützt auf Artikel 9 des Bundesgesetzes vom 30. September 2011 "
+             "über die Förderung der ausserschulischen Arbeit mit Kindern und Jugendlichen, verordnet:")
+    assert idx.ingress_links(_ord("414.201", pre_h)) == {"414.20": {"9"}}
+    assert idx.ingress_links(_ord("446.11", pre_k)) == {"446.1": {"9"}}
+
+
+def test_bare_to_lettered_article_range_and_die_ausfuehrung():
+    law = _statute("10", [_art("31a", ORDER), _art("31", "Text.")])
+    pre = "Der Schweizerische Bundesrat, gestützt auf die Artikel 31–31b des Veloweggesetzes (VWG), verordnet:"
+    assert _sites([law, _ord("10.1", pre)]) == []
+    law2 = _statute("11", [_art("19", ORDER),
+                           _art("30", "Der Bundesrat erlässt die Bestimmungen über die Ausführung dieses Gesetzes.")])
+    pre2 = "Der Schweizerische Bundesrat, gestützt auf Artikel 30 des Veloweggesetzes (VWG), verordnet:"
+    assert _sites([law2, _ord("11.1", pre2)]) == []
+    # A trailing subject restriction must NOT grant statute-wide coverage.
+    law3 = _statute("12", [_art("19", ORDER),
+                           _art("30", "Der Bundesrat erlässt die Bestimmungen über die Ausführung "
+                                      "dieses Gesetzes im Bereich der Gebühren.")])
+    assert _sites([law3, _ord("12.1", pre2)]) == [("delegationUncited", "SR 12 Art. 19")]
+    # An external authority citation ("nach Artikel 182 Absatz 2 der Bundesverfassung") is not a subject restriction.
+    law4 = _statute("13", [_art("19", ORDER),
+                           _art("30", "Der Bundesrat vollzieht dieses Gesetz nach Artikel 182 Absatz 2 der Bundesverfassung.")])
+    assert _sites([law4, _ord("13.1", pre2)]) == []
+
+
+def test_constitution_body_citation_does_not_satisfy_delegation():
+    law = _statute("10", [_art("19", ORDER)])
+    bv = {"sr": "101", "abbr": "BV", "title": "Bundesverfassung", "preamble_text": "Das Schweizervolk",
+          "preamble_srs": [], "articles": [_art("197", "Nach Artikel 19 VWG.",
+                                                citations=[{"dst_sr": "10", "dst_art": "19", "raw": "Artikel 19 VWG"}])]}
+    assert _sites([law, bv]) == [("statuteWithoutOrdinance", "SR 10")]
+
+
 def test_committed_report_matches_reviews():
     report = json.loads((ROOT / "results/unused_delegations.json").read_text(encoding="utf-8"))
     reviews = json.loads((ROOT / "tools/unused_delegations_reviews.json").read_text(encoding="utf-8"))
