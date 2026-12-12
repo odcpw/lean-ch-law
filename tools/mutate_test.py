@@ -11,6 +11,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,12 +20,16 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-LEAN_DIR = "/home/antigravity/.local/lean4/bin"
-LEAN_BIN = (
-    str(Path(LEAN_DIR) / "lean")
-    if (Path(LEAN_DIR) / "lean").exists()
-    else (shutil.which("lean") or "lean")
-)
+_FALLBACK_LEAN_DIR = "/home/antigravity/.local/lean4/bin"
+_lean_env_bin = os.environ.get("LEAN_BIN")
+if _lean_env_bin:
+    LEAN_BIN = shutil.which(_lean_env_bin) or _lean_env_bin
+elif shutil.which("lean"):
+    LEAN_BIN = shutil.which("lean")
+elif (Path(_FALLBACK_LEAN_DIR) / "lean").exists():
+    LEAN_BIN = str(Path(_FALLBACK_LEAN_DIR) / "lean")
+else:
+    LEAN_BIN = "lean"
 LEAN_PATH = str(ROOT / ".lake/build/lib/lean")
 
 
@@ -32,21 +37,44 @@ def _lean_env() -> dict[str, str]:
     env = os.environ.copy()
     env["LEAN_PATH"] = LEAN_PATH
     cur_path = env.get("PATH", "")
-    if Path(LEAN_DIR).is_dir() and LEAN_DIR not in cur_path.split(":"):
-        env["PATH"] = f"{LEAN_DIR}:{cur_path}" if cur_path else LEAN_DIR
+    lean_dir = str(Path(LEAN_BIN).parent) if Path(LEAN_BIN).is_absolute() else ""
+    if lean_dir and Path(lean_dir).is_dir() and lean_dir not in cur_path.split(":"):
+        env["PATH"] = f"{lean_dir}:{cur_path}" if cur_path else lean_dir
     return env
 
 
-def run_lean(path: Path) -> tuple[bool, float, str]:
+def run_lean(path: Path) -> tuple[bool | None, float, str]:
+    """Run Lean on `path`. Returns (True, dt, msg) if accepted, (False, dt, msg) if rejected,
+    or (None, dt, msg) if execution timed out without a compiler verdict."""
     t0 = time.time()
-    proc = subprocess.run(
+    use_pg = os.name == "posix" and hasattr(os, "killpg")
+    proc = subprocess.Popen(
         [LEAN_BIN, str(path)],
         env=_lean_env(),
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
         text=True,
+        start_new_session=use_pg,
     )
+    try:
+        stdout, stderr = proc.communicate(timeout=120)
+    except subprocess.TimeoutExpired:
+        if use_pg:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            proc.kill()
+        proc.communicate()
+        return (None, time.time() - t0, "timeout after 120s")
     dt = time.time() - t0
-    return (proc.returncode == 0, dt, (proc.stderr or proc.stdout)[:240])
+    return (proc.returncode == 0, dt, (stderr or stdout)[:240])
+
+
+def job_passed(ok: bool | None, expected: str) -> bool:
+    """A missing verdict (None, e.g. timeout) fails both 'pass' and 'reject' expectations."""
+    return ok is True if expected == "pass" else ok is False
 
 
 def main():
@@ -197,12 +225,12 @@ def main():
                 ),
                 (
                     "mut-parens",
-                    r'quote := "(?:[^"\\]|\\.)*"([^\n]*?)\.parens (\S+) \[[^\]]+\]',
+                    r"""quote := "(?:[^"\\]|\\.)*"([^\n]*?)\.parens (\S+) \[(?:'(?:\\.|[^'])'|[^\]])+\]""",
                     r"""quote := "()"\1.parens \2 ['(', ')']""",
                 ),
                 (
                     "mut-guillemets",
-                    r'quote := "(?:[^"\\]|\\.)*"([^\n]*?)\.guillemets (\S+) \[[^\]]+\]',
+                    r"""quote := "(?:[^"\\]|\\.)*"([^\n]*?)\.guillemets (\S+) \[(?:'(?:\\.|[^'])'|[^\]])+\]""",
                     r"""quote := "«»"\1.guillemets \2 ['«', '»']""",
                 ),
                 ("mut-lang-art", r'\.langArtMismatch \.(\w+) \.(\w+)', r'.langArtMismatch .\1 .\1'),
@@ -249,16 +277,17 @@ def main():
             if n2 > 0:
                 add_job("BillLint/Demo.lean", "mut-demo-count", "reject", "mut_demo_cnt.lean", m_demo_cnt)
 
-        # 4. Pre-enactment BillLint/Upcoming.lean control + neutral + count/exact/clean mutations
-        up_file = ROOT / "ChLaw/BillLint/Upcoming.lean"
-        if up_file.exists():
+        # 4. Pre-enactment BillLint/Upcoming*.lean control + neutral + count/exact/clean mutations
+        for up_file in sorted((ROOT / "ChLaw/BillLint").glob("Upcoming*.lean")):
+            up_mod = f"BillLint/{up_file.name}"
+            up_stem = up_file.stem
             src = up_file.read_text(encoding="utf-8")
-            add_job("BillLint/Upcoming.lean", "control", "pass", "ctrl_Upcoming.lean", src)
+            add_job(up_mod, "control", "pass", f"ctrl_{up_stem}.lean", src)
             add_job(
-                "BillLint/Upcoming.lean",
+                up_mod,
                 "neutral",
                 "pass",
-                "neut_Upcoming.lean",
+                f"neut_{up_stem}.lean",
                 src + "\n-- neutral edit\ndef neutralUpcomingMarker : Nat := 1\n",
             )
             mut_up, n = re.subn(
@@ -268,7 +297,7 @@ def main():
                 count=1,
             )
             if n > 0:
-                add_job("BillLint/Upcoming.lean", "mut-upcoming-count", "reject", "mut_Upcoming_cnt.lean", mut_up)
+                add_job(up_mod, "mut-upcoming-count", "reject", f"mut_{up_stem}_cnt.lean", mut_up)
             mut_exact, n_ex = re.subn(
                 r'\(\.refToInactive, "SR ',
                 '(.danglingRef, "SR ',
@@ -276,7 +305,7 @@ def main():
                 count=1,
             )
             if n_ex > 0:
-                add_job("BillLint/Upcoming.lean", "mut-upcoming-exact", "reject", "mut_Upcoming_exact.lean", mut_exact)
+                add_job(up_mod, "mut-upcoming-exact", "reject", f"mut_{up_stem}_exact.lean", mut_exact)
             # Mutate the first clean_*_passes theorem by prepending a .repealArt targeting its first live ref
             m_clean = re.search(
                 r'def (clean_[0-9A-Za-z_]+)_refs[^\n]*\n\s*\("[^"]*", "[^"]*", "[^"]*", "([^"]+)", "([^"]+)", "[^"]*"\)',
@@ -291,7 +320,7 @@ def main():
                     count=1,
                 )
                 if n_cl > 0:
-                    add_job("BillLint/Upcoming.lean", "mut-upcoming-clean", "reject", "mut_Upcoming_clean.lean", mut_clean)
+                    add_job(up_mod, "mut-upcoming-clean", "reject", f"mut_{up_stem}_clean.lean", mut_clean)
 
         # 4b. BillLint/RepealImpact.lean control + neutral + dropped-hit / wrong-count / retargeted-repeal mutations
         ri_file = ROOT / "ChLaw/BillLint/RepealImpact.lean"
@@ -678,7 +707,7 @@ def main():
             for fut in as_completed(fut_map):
                 idx, mod, cls, exp = fut_map[fut]
                 ok, dt, err = fut.result()
-                passed = ok if exp == "pass" else (not ok)
+                passed = job_passed(ok, exp)
                 rec = {
                     "module": mod, "class": cls, "expected": exp, "passed": passed, "sec": round(dt, 2),
                 }
