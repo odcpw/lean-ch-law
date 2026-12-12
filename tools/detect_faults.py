@@ -62,23 +62,29 @@ def guillemets_unbalanced(s: str) -> bool:
     return d != 0
 
 
+def _parens_raw_unbalanced(s: str) -> bool:
+    d = 0
+    for c in s:
+        if c == "(":
+            d += 1
+        elif c == ")":
+            if d == 0:
+                return True
+            d -= 1
+    return d != 0
+
+
 # Parentheses check matching ChLaw.Kernel.Fault.parensUnbalanced!
 def parens_unbalanced(s: str) -> bool:
     """Parentheses balance check outside balanced standard/guillemet quotes.
-    When guillemets are unbalanced, check raw parentheses directly so unclosed « never masks balanced (...)."""
+    When guillemets or standard quotation marks are unbalanced, check raw parentheses directly
+    so an unclosed quote never swallows trailing parentheses."""
     if guillemets_unbalanced(s):
-        d = 0
-        for c in s:
-            if c == "(":
-                d += 1
-            elif c == ")":
-                if d == 0:
-                    return True
-                d -= 1
-        return d != 0
+        return _parens_raw_unbalanced(s)
     q = None
     g_depth = 0
     d = 0
+    bad = False
     for c in s:
         if g_depth > 0:
             if c == "«":
@@ -101,9 +107,12 @@ def parens_unbalanced(s: str) -> bool:
                 d += 1
             elif c == ")":
                 if d == 0:
-                    return True
-                d -= 1
-    return d != 0
+                    bad = True
+                else:
+                    d -= 1
+    if q is not None or g_depth > 0:
+        return _parens_raw_unbalanced(s)
+    return bad or d != 0
 
 
 def has_inline_list_paren(s: str) -> bool:
@@ -799,6 +808,8 @@ def check_references(
                         if cit.get("hist_as") or cites_old_constitution(doc, dst_sr, a, dst_art["num"], dst_sub):
                             continue
                         if dst_sr == sr and citation_names_other_act(a["para_texts"].get(src_path, a["full_text"]), cit["raw"], dst_art["num"]):
+                            continue
+                        if not re.fullmatch(r"[1-9a-z][0-9a-z]*(?:/[1-9a-z][0-9a-z]*)*", dst_sub):
                             continue
                         fkey = ("missingSub", sr, src_part, a["num"], dst_sr, dst_art["num"], dst_sub)
                         if fkey in seen_fault_keys:
@@ -2068,7 +2079,9 @@ def check_trilingual_parity(docs_by_lang: dict[str, dict[str, dict]], faults: li
                 "it": a_it["status"] if a_it else "missing",
             }
             live_langs = [l for l, st in statuses.items() if st == "inForce"]
-            dead_langs = [l for l, st in statuses.items() if st != "inForce"]
+            # Match ChLaw.Kernel.Fault.langArtMismatch: only repealed/vacant (or missing, emitted as .repealed),
+            # never notYetInForce or unknown.
+            dead_langs = [l for l, st in statuses.items() if st in ("missing", "repealed", "vacant")]
             if live_langs and dead_langs:
                 ref_art = by_key[live_langs[0]][key]
                 if AMENDMENT_STUB_RE.search(ref_art["full_text"]):
@@ -2130,7 +2143,8 @@ def check_trilingual_parity(docs_by_lang: dict[str, dict[str, dict]], faults: li
                 })
                 continue
 
-            if not (a_de and a_fr and a_it and a_de["status"] == "inForce"):
+            if not (a_de and a_fr and a_it
+                    and a_de["status"] == "inForce" and a_fr["status"] == "inForce" and a_it["status"] == "inForce"):
                 continue
             # Ensure identical article numbers across DE/FR/IT (required by kernel and guards misalignment)
             if not (a_de["num"] == a_fr["num"] == a_it["num"]):
@@ -2156,11 +2170,24 @@ def check_trilingual_parity(docs_by_lang: dict[str, dict[str, dict]], faults: li
                     }
                     for lang in ("de", "fr", "it")
                 }
+                # Match ChLaw.Kernel.Fault.subAbsentOrInactive: exclude subdivisions that are only
+                # notYetInForce or unknown (neither absent nor repealed/vacant).
+                sub_statuses = {
+                    lang: {}
+                    for lang in ("de", "fr", "it")
+                }
+                for lang in ("de", "fr", "it"):
+                    for p, st in by_key[lang][key]["subs"]:
+                        sub_statuses[lang].setdefault(p, set()).add(st)
                 union_subs = sorted(live_subs["de"] | live_subs["fr"] | live_subs["it"])
                 divergent_entries = []
                 for sp in union_subs:
                     present = [l for l in ("de", "fr", "it") if sp in live_subs[l]]
-                    absent = [l for l in ("de", "fr", "it") if sp not in live_subs[l]]
+                    absent = [
+                        l for l in ("de", "fr", "it")
+                        if sp not in live_subs[l]
+                        and (not sub_statuses[l].get(sp) or bool(sub_statuses[l][sp] & {"repealed", "vacant"}))
+                    ]
                     if not (present and absent):
                         continue
                     # Skip trivial single-para numbering ("1" vs unnumbered "")
