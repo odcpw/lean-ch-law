@@ -282,8 +282,16 @@ def fetch_lexwork_canton(http: Http, canton: str, out: Path, limit: int | None, 
         try:
             data = http.get(url, "application/json")
             # the version actually downloaded, not the index's: a response with another one is fetched again
-            # next time; one without a selected version is a failure and the cached files stay
-            got = check_response(json.loads(data), sn)
+            # next time; one without a selected version is a failure and the cached files stay. Do not let a
+            # PDF-only LexWork record (no structured text) overwrite a cached fallback body such as a LexFind PDF.
+            old_raw = old.get("raw") if old else None
+            has_fallback_body = (
+                old is not None and old.get("platform") != "lexwork"
+                and isinstance(old_raw, str) and old_raw not in ("", ".", "..")
+                and Path(old_raw).name == old_raw and (out / old_raw).is_file()
+            )
+            got = check_response(json.loads(data), sn,
+                                 allow_unstructured=want_vid is None and not has_fallback_body)
             meta_path.unlink(missing_ok=True)  # until the new sidecar is written, the body is not a cache hit
             write_atomic(raw_path, data)
             write_json(meta_path, {"platform": "lexwork", "canton": canton, "sn": sn, "title": a.get("title", ""),
@@ -296,6 +304,11 @@ def fetch_lexwork_canton(http: Http, canton: str, out: Path, limit: int | None, 
                 keep.append(old["raw"])
             stats["failed"].append([sn, str(e)[:200]])
     return keep
+
+
+def _norm_vd_date(s: str) -> str:
+    m = re.fullmatch(r"(\d{2})\.(\d{2})\.(\d{4})", (s or "").strip())
+    return f"{m.group(3)}-{m.group(2)}-{m.group(1)}" if m else (s or "")
 
 
 def fetch_vd_act(http: Http, act: dict) -> tuple[str, bytes | None, dict]:
@@ -312,7 +325,8 @@ def fetch_vd_act(http: Http, act: dict) -> tuple[str, bytes | None, dict]:
     v = cur[0]
     if not v.get("htmlId"):
         raise ValueError("current version has no htmlId")
-    extra = {"date_of_decision": v.get("dateAdoption") or "", "version_dates": v.get("versionDateMiseEnVigueur") or "",
+    extra = {"date_of_decision": _norm_vd_date(v.get("dateAdoption") or ""),
+             "version_dates": v.get("versionDateMiseEnVigueur") or "",
              "title": v.get("titre") or act["title"]}
     return str(v["htmlId"]), None, extra
 

@@ -1036,3 +1036,66 @@ def test_fetch_canton_keeps_old_format_body_on_failed_replacement(tmp_path, monk
     assert stats2["complete"] is False and stats2["platform"] == "lexfind_pdf" and len(stats2["failed"]) == 1
     assert (be_dir / "1.1.json").read_bytes() == b'{"cached":true}'
     assert json.loads((be_dir / "1.1.meta.json").read_text())["raw"] == "1.1.json"
+
+    # 3) Cached LexFind PDF must survive a PDF-only LexWork response (no structured text).
+    (be_dir / "1.1.json").unlink()
+    (be_dir / "1.1.pdf").write_bytes(b"%PDF-cached")
+    (be_dir / "1.1.meta.json").write_text(json.dumps({
+        "platform": "lexfind_pdf", "canton": "BE", "sn": "1.1", "raw": "1.1.pdf", "version": None,
+    }))
+    pdf_only_idx = {"1": [{"systematic_number": "1.1", "title": "T", "structured_document_id": None}]}
+    pdf_only_body = json.dumps({"text_of_law": {
+        "systematic_number": "1.1",
+        "selected_version": {"id": 2, "structured_document_id": None, "json_content": None},
+    }}).encode()
+    http_pdf_only = _FailingHttp({"lightweight_index": pdf_only_idx, "show_as_json": pdf_only_body})
+    stats3 = fco.fetch_canton(http_pdf_only, "BE", tmp_path, None, False)
+    assert stats3["complete"] is False and len(stats3["failed"]) == 1
+    assert (be_dir / "1.1.pdf").read_bytes() == b"%PDF-cached"
+    assert json.loads((be_dir / "1.1.meta.json").read_text())["platform"] == "lexfind_pdf"
+    assert not (be_dir / "1.1.json").exists()
+
+    # 4) Without a cached fallback body, a PDF-only LexWork response is accepted.
+    (be_dir / "1.1.pdf").unlink()
+    (be_dir / "1.1.meta.json").unlink()
+    stats4 = fco.fetch_canton(http_pdf_only, "BE", tmp_path, None, False)
+    assert stats4["complete"] is True and stats4["fetched"] == 1 and stats4["failed"] == []
+    assert json.loads((be_dir / "1.1.meta.json").read_text())["platform"] == "lexwork"
+
+
+def test_vd_date_norm_and_parser_state_machine_fixes(monkeypatch):
+    # VD dateAdoption DD.MM.YYYY -> ISO YYYY-MM-DD.
+    http = _FakeHttp({"CONSOLIDE": [{"versionType": "ACTUELLE", "htmlId": "h1", "dateAdoption": "14.04.2003", "titre": "T"}]})
+    _, _, extra = fco.fetch_vd_act(http, {"sn": "101.01", "vd_id": "1", "title": "T"})
+    assert extra["date_of_decision"] == "2003-04-14"
+
+    # parse_word_html resets last_art_int on annexes so Art. 2 of an annex is not dropped after Art. 10.
+    html = (b"<html><body>"
+            b"<p><b>Art. 10</b> Dix.</p>"
+            b"<p><b>Annexe</b></p>"
+            b"<p><b>Art. 1</b> Un.</p>"
+            b"<p><b>Art. 2</b> Deux.</p>"
+            b"</body></html>")
+    act = pco.parse_word_html(html, _meta("NE", "1", "word_htm", "fr"))
+    assert list(dict.fromkeys(u["site"] for u in act["units"])) == ["Art. 10", "Art. 1", "Art. 2"]
+
+    # parse_pdf advances past standalone repealed-range headers (ZH 230) and handles embedded
+    # agreements introduced by 'folgenden Wortlaut:' that switch § -> Art. and back to § (ZH 410.4).
+    p230 = [
+        _line(100, ["§§", "1–17."]),
+        _line(120, ["§§", "18–24."]),
+        _line(140, ["§", "25.", "Erste", "Bestimmung."]),
+        _line(160, ["§", "26.", "Zweite", "Bestimmung."]),
+    ] + _filler(200, 12)
+    a230, _ = _parse_pdf(monkeypatch, [p230], canton="ZH")
+    assert [u["site"] for u in a230["units"]] == ["§ 1–17", "§ 18–24", "§ 25", "§ 26"]
+
+    p410 = [
+        _line(100, ["§", "1.", "Beitritt."]),
+        _line(120, ["§", "2.", "Die", "Vereinbarung", "hat", "folgenden", "Wortlaut:"]),
+        _line(140, ["Art.", "1", "Zweck"]),
+        _line(160, ["Art.", "2", "Geltungsbereich"]),
+        _line(180, ["§", "3.", "Kündigung."]),
+    ] + _filler(220, 12)
+    a410, _ = _parse_pdf(monkeypatch, [p410], canton="ZH")
+    assert [u["site"] for u in a410["units"]] == ["§ 1", "§ 2", "Art. 1", "Art. 2", "§ 3"]

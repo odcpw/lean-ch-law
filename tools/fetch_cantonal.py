@@ -105,10 +105,12 @@ def now_iso() -> str:
     return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
-def check_response(raw: dict, systematic_number: str) -> int:
-    """The version id of a show_as_json response, after checking that it is the requested act. A response
-    without a selected version has no text to check: it is an error (the act fails, the cached files stay)
-    rather than a successful fetch that would leave the act out of a run reported complete."""
+def check_response(raw: dict, systematic_number: str, *, allow_unstructured: bool = False) -> int | None:
+    """The structured_document_id of a show_as_json response, after checking that it is the requested act.
+    A response without a selected version is an error (the act fails, the cached files stay). PDF-only
+    LexWork acts carry a real selected_version (with an ``id``) whose ``structured_document_id`` is null;
+    when the index itself lists ``structured_document_id: null``, pass ``allow_unstructured=True`` to
+    accept those and return ``None``."""
     tol = raw.get("text_of_law") if isinstance(raw, dict) else None
     if not isinstance(tol, dict):
         raise ValueError("response has no text_of_law object")
@@ -120,6 +122,8 @@ def check_response(raw: dict, systematic_number: str) -> int:
     if not isinstance(version, dict):
         raise ValueError("selected_version is not an object")
     if version.get("structured_document_id") is None:
+        if allow_unstructured and version.get("id") is not None:
+            return None
         raise ValueError("selected version has no structured_document_id")
     return version["structured_document_id"]
 
@@ -191,7 +195,7 @@ def fetch_canton(canton: str, out_root: Path, delay: float, limit: int | None) -
         url = f"https://{host}/api/de/texts_of_law/{urllib.parse.quote(sn, safe='')}/show_as_json"
         try:
             data = http_get(url)
-            got = check_response(json.loads(data), sn)  # store only well-formed JSON for this act
+            got = check_response(json.loads(data), sn, allow_unstructured=want_vid is None)  # store only well-formed JSON for this act
             write_atomic(dest, data)
             stats["fetched"] += 1
             if got != want_vid:
