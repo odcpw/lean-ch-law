@@ -221,6 +221,46 @@ def test_ci_snapshots_lean_tree_and_rebuilds_exports_before_pytest():
     regen = ci[ci.index("Fetch & regenerate full corpus"):ci.index("- name: Lean build + static audit")]
     assert "export_results.py" in regen and "build_explorer.py" in regen
     assert regen.index("build_explorer.py") < regen.index("LEAN_CH_LAW_REQUIRE_CORPUS=1")
+    assert "bash tools/audit.sh --check-exports" in ci
+    assert "find ChLaw.lean ChLaw -name '*.lean'" in ci
+
+
+def test_audit_step1_lexer_blocks_skip_kernel_tc_and_greek_binders():
+    text = (ROOT / "tools/audit.sh").read_text(encoding="utf-8")
+    start = text.index("BANNED_RE = re.compile(")
+    end = text.index("lean_files = [")
+    ns: dict = {"re": re}
+    exec(text[start:end], ns)
+    strip = ns["strip_lean_comments_and_strings"]
+    banned = ns["BANNED_RE"]
+    # λ, Π, Σ are not Lean identifier characters and must not swallow a following raw string r"\"
+    desync = 'local notation "Π" x => x\ndef x : String := Πr"\\"\ntheorem t : False := sorry\ndef y : String := "end"\n'
+    assert "sorry" in banned.findall(strip(desync))
+    # skipKernelTC + run_elab + addDecl must be caught by BANNED_RE
+    bypass = "set_option debug.skipKernelTC true in\nrun_elab do Lean.addDecl d\n"
+    hits = set(banned.findall(strip(bypass)))
+    assert {"skipKernelTC", "run_elab", "addDecl"} <= hits
+    # Multiple imports on one line and Lean 4 import modifiers must all be captured.
+    import_re = ns["IMPORT_RE"]
+    assert import_re.findall(strip("import ChLaw.Kernel.Basic import Lean\npublic meta import all Std.Data\n")) == [
+        "ChLaw.Kernel.Basic", "Lean", "Std.Data"
+    ]
+    # Step 3's import scan must also ignore imports inside string literals while catching multi-import lines.
+    s3_start = text.index("def strip_comments_and_strings(")
+    s3_end = text.index("disk_mods = {")
+    ns3: dict = {"re": re}
+    exec(text[s3_start:s3_end], ns3)
+    sample = 'import ChLaw.Kernel.Basic import ChLaw.Kernel.Fault\ndef importNote : String := "import Lean"\ndef raw := r#"import Std"#\n'
+    assert import_re.findall(ns3["strip_comments_and_strings"](sample)) == [
+        "ChLaw.Kernel.Basic", "ChLaw.Kernel.Fault"
+    ]
+
+
+def test_check_drift_preserves_key_names_and_includes_root_chlaw():
+    import check_drift as cd
+    assert "ChLaw.lean" in cd.PATHS
+    assert cd._stable_html('{"elapsed_sec": 1.2}') != cd._stable_html('{"sec": 1.2}')
+    assert cd._stable_html('{"elapsed_sec": 1.2}') == cd._stable_html('{"elapsed_sec": 9.9}')
 
 
 def test_ingress_paragraph_ranges_are_expanded():
