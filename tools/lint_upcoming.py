@@ -36,6 +36,32 @@ def canonical_fedlex_url(meta: dict, art_eid: str = "", lang: str = "de") -> str
     return url
 
 
+_DE_MONTHS = {
+    "januar": "01", "februar": "02", "märz": "03", "april": "04", "mai": "05", "juni": "06",
+    "juli": "07", "august": "08", "september": "09", "oktober": "10", "november": "11", "dezember": "12",
+}
+_DEADLINE_DATE_RE = re.compile(
+    r"(\d{1,2})\.\s*(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)\s+(\d{4})\b",
+    re.IGNORECASE,
+)
+
+
+def _mechanical_key(f: dict) -> str:
+    """Wording-independent discriminator for expired/staleName findings in the same article."""
+    kind = f["kind"]
+    ev = f.get("evidence", {})
+    site = f.get("site", "")
+    if kind == "expired":
+        m = _DEADLINE_DATE_RE.search(f.get("detail", ""))
+        if m and (mm := _DE_MONTHS.get(m.group(2).casefold())):
+            iso = f"{m.group(3)}-{mm}-{int(m.group(1)):02d}"
+            return f"{site}|{iso}"
+        return f"{site}|{ev.get('rule', '')}"
+    if kind == "staleName":
+        return f"{site}|{ev.get('rule', '')}"
+    return ""
+
+
 def fault_key(f: dict) -> tuple:
     ev = f.get("evidence", {})
     # a subdivision discrepancy keeps its identity when it is reclassified between a content mismatch and a
@@ -60,6 +86,7 @@ def fault_key(f: dict) -> tuple:
         "" if per_article else ev.get("langA", ""),
         "" if per_article else ev.get("langB", ""),
         ev.get("unit", ""),
+        _mechanical_key(f),
     )
 
 
@@ -185,7 +212,7 @@ def _resolve_live_dst_art(
                         cand_nums.append(en.lower())
                 break
     if not cand_nums:
-        for tok in re.split(r"(?:und|et|e|,|-|–)", dst_art_num, flags=re.I):
+        for tok in re.split(r"(?:(?<=[\da-z])(?:und|et)(?=\d)|(?<=\d)e(?=\d)|\b(?:und|et|e)\b|,|-|–)", dst_art_num, flags=re.I):
             tok = tok.strip().lower()
             if tok and tok not in cand_nums:
                 cand_nums.append(tok)
@@ -194,7 +221,7 @@ def _resolve_live_dst_art(
     mentioned: list[str] = []
     for txt in (detail, quote):
         for m in re.finditer(
-            r"\bArt\.?\s*(\d+(?:[a-z](?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies)?)?)",
+            r"\bArt\.?\s*(\d+(?:[a-z])?(?:quinquiesdecies|septiesdecies|quaterdecies|sexiesdecies|noviesdecies|octiesdecies|septdecies|quindecies|terdecies|tredecies|sexdecies|duodecies|undecies|quinquies|septies|quater|sexies|octies|novies|nonies|decies|bis|ter)?)(?![a-z])",
             txt or "",
             re.I,
         ):
@@ -258,14 +285,25 @@ def lang_future_date(meta: dict, lang: str) -> str:
     return meta.get("future_date", "") or ""
 
 
-def resolved_date(f: dict, meta: dict) -> str:
+def resolved_date(f: dict, meta: dict, dst_meta: dict | None = None) -> str:
     """When a current finding is gone. A repealed-act citation read in several languages is gone only once every
-    one of them has its new text, so it takes the latest of their dates, not the catalog's earliest."""
+    one of them has its new text, so it takes the latest of their dates, not the catalog's earliest.
+    Reference and Ingress findings come from the German texts and use the German consolidation date."""
     if f["kind"] == "refToRepealedAct":
         dates = [d for d in (lang_future_date(meta, lg) for lg in f.get("evidence", {}).get("langs") or ["de"]) if d]
         if dates:
             return max(dates)
-    return meta.get("future_date", "")
+    if f.get("family") == "reference" or f["kind"] == "brokenIngress":
+        def _de_date(m: dict | None) -> str:
+            if not m:
+                return ""
+            by_lang = m.get("future_date_by_lang") or {}
+            by_xml = m.get("future_xml") or {}
+            if (by_lang or by_xml) and "de" not in by_lang and "de" not in by_xml:
+                return ""
+            return ri.de_future_date(m)
+        return _de_date(meta) or _de_date(dst_meta)
+    return meta.get("future_date", "") or (dst_meta.get("future_date", "") if dst_meta else "")
 
 
 def finding_dates(is_ref_like: bool, dst_meta: dict, src_meta: dict) -> tuple[str, str]:
@@ -328,7 +366,7 @@ def _collect_transitional_preserved(xml_fut_de: Path, catalog: dict,
         return f" [[SR:{m_sr.group(1)}]] " if m_sr else " "
 
     art_pat = re.compile(
-        r"(?:Artikel|Art\.)\s+(\d+(?:\s*(?-i:[a-z])(?![a-zäöü]))?)"
+        r"(?:Artikel|Art\.)\s+(\d+(?:(?:quinquiesdecies|septiesdecies|quaterdecies|sexiesdecies|noviesdecies|octiesdecies|septdecies|quindecies|terdecies|tredecies|sexdecies|duodecies|undecies|quinquies|septies|quater|sexies|octies|novies|nonies|decies|bis|ter)\b|\s*(?-i:[a-z])(?![a-zäöü]))?)"
         # the full paragraph token ("1bis", "2a") and a letter below it ("Abs. 1 Bst. a" -> "1/a")
         r"(?:\s+(?:Absatz|Abs\.)\s+(\d+(?:bis|ter|quater|quinquies|sexies|septies|octies|novies|decies"
         r"|(?-i:[a-z])(?![a-zäöü]))?)(?!\w)"
@@ -338,7 +376,7 @@ def _collect_transitional_preserved(xml_fut_de: Path, catalog: dict,
         r"(\s+(?:Ziff\.|Ziffern?|Sätze|Satz"
         r"|(?:erst|zweit|dritt|viert|fünft|sechst|letzt)\w*\s+(?:Satz|Halbsatz|Teilsatz)"
         r"|Einleitungssatz|Schlusssatz|Halbsatz|Teilsatz)(?!\w))?"
-        r"(?:(?!\b(?:Artikel|Art\.)\b)(?:[^.;]|\d\.)){0,180}?"
+        r"(?:(?!\b(?:Artikel\b|Art\.(?!\w)))(?:[^.;]|\d\.)){0,180}?"
         # the full date ("1. Januar 2020"), so two clauses only match if they name the same text
         r"in der Fassung vom\s+\d{1,2}\.(?:\s*(?:[A-ZÄÖÜa-zäöü]+|\d{1,2}\.)\s*\d{4})?",
         re.IGNORECASE,
@@ -916,9 +954,14 @@ def incomplete_parity_future(future_srs, fut_by_lang: dict, catalog: dict) -> tu
     Incomplete: an FR or IT future text is missing, or the three texts take effect on different dates
     (Fedlex selects each language's earliest scheduled text on its own, so they can be different
     consolidations). Such acts count neither as introducing nor as resolving a parity finding."""
-    missing = {sr for sr in future_srs if sr not in fut_by_lang["fr"] or sr not in fut_by_lang["it"]}
+    de_set = set(fut_by_lang["de"])
+    missing = (
+        {sr for sr in de_set if sr not in fut_by_lang["fr"] or sr not in fut_by_lang["it"]}
+        | (set(fut_by_lang["fr"]) - de_set)
+        | (set(fut_by_lang["it"]) - de_set)
+    )
     mismatched = set()
-    for sr in future_srs:
+    for sr in de_set:
         by_lang = catalog["active_by_sr"].get(sr, {}).get("future_date_by_lang") or {}
         dates = [by_lang.get(lang) for lang in ("de", "fr", "it")]
         if all(dates) and len(set(dates)) > 1:
@@ -1066,7 +1109,8 @@ def main():
         if f["kind"] == "refToRepealedAct":
             # read in every language, not only German: the finding takes effect with the earliest text that has it
             langs = ev.get("langs") or ["de"]
-            dst_fdate = src_fdate = min((lang_future_date(src_meta, lg) for lg in langs), default=src_fdate) or src_fdate
+            lang_dates = [d for d in (lang_future_date(src_meta, lg) for lg in langs) if d]
+            dst_fdate = src_fdate = min(lang_dates, default=src_fdate)
 
         if (
             is_ref_like
@@ -1197,7 +1241,11 @@ def main():
                 "site": f["site"],
                 "art_eid": f.get("art_eid", ""),
                 "detail": f["detail"],
-                "future_date": resolved_date(f, catalog["active_by_sr"].get(f["sr"], {})),
+                "future_date": resolved_date(
+                    f,
+                    catalog["active_by_sr"].get(f["sr"], {}),
+                    catalog["active_by_sr"].get(f.get("dst_sr", ""), {}),
+                ),
                 "fedlex": canonical_fedlex_url(
                     catalog["active_by_sr"].get(f["sr"], {}), f.get("art_eid", "")
                 ),

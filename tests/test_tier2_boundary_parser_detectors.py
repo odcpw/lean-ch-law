@@ -395,3 +395,108 @@ def test_t2_article_with_empty_num_and_unusual_eid_does_not_crash(tmp_path: Path
     parsed = parse_akn.parse_xml_file(p, "999.902", "de", {}, {})
     assert len(parsed["articles"]) == 1
     assert parsed["articles"][0]["num"] == "1bis"
+
+
+def test_t2_designation_gap_not_suppressed_by_multidigit_sibling():
+    """Skipping paragraph 2 must still be flagged when paragraph 20 exists (not a '2a'/'2bis' suffix)."""
+    import detect_faults as df
+
+    doc = {
+        "sr": "999.903",
+        "abbr": "TestG",
+        "articles": [{
+            "num": "1",
+            "part": "",
+            "eid": "art_1",
+            "status": "inForce",
+            "parsed_subs": True,
+            "full_text": "",
+            "subs": [["1", "inForce"], ["3", "inForce"], ["20", "inForce"]],
+        }],
+    }
+    faults: list[dict] = []
+    df.check_numbering_gaps_and_dups(doc, faults)
+    assert any(f["kind"] == "designationGap" and f["evidence"]["skipped"] == "2" for f in faults)
+
+    # A genuine '2bis' suffix still suppresses the gap for '2'.
+    doc["articles"][0]["subs"] = [["1", "inForce"], ["2bis", "inForce"], ["3", "inForce"]]
+    faults2: list[dict] = []
+    df.check_numbering_gaps_and_dups(doc, faults2)
+    assert not any(f["kind"] == "designationGap" for f in faults2)
+
+
+def test_t2_french_penal_min_regex_matches_de_and_elided_d():
+    import detect_faults as df
+
+    rx = df._SEM_PENAL_MIN_RE["fr"]
+    assert rx.search("peine privative de liberté d’un an au moins")
+    assert rx.search("peine privative de liberté de trois ans au moins")
+    assert rx.search("peine privative de liberté de dix ans au moins")
+
+
+def test_t2_lint_upcoming_latent_fixes(tmp_path: Path):
+    import lint_upcoming as lu
+
+    # Multiple expired/staleName findings in the same article keep distinct fault_keys,
+    # while wording-only rewrites of the same deadline ("bis zum" -> "spätestens bis zum" / "bis am") match.
+    f1 = {"kind": "expired", "sr": "100", "art_num": "2", "site": "SR 100 Art. 2 (1)",
+          "detail": "Live-worded deadline 'bis zum 31. Dezember 2020' passed in 2020.",
+          "evidence": {"type": "mechanical", "rule": "expired_deadline:2020"}}
+    f1_reword = {**f1, "detail": "Live-worded deadline 'spätestens bis zum 31. Dezember 2020' passed in 2020."}
+    f1_am = {**f1, "detail": "Live-worded deadline 'bis am 31. Dezember 2020' passed in 2020."}
+    f1_para2 = {**f1, "site": "SR 100 Art. 2 (2)"}
+    f2 = {"kind": "expired", "sr": "100", "art_num": "2", "site": "SR 100 Art. 2 (1)",
+          "detail": "Live-worded deadline 'bis zum 31. Dezember 2021' passed in 2021.",
+          "evidence": {"type": "mechanical", "rule": "expired_deadline:2021"}}
+    assert lu.fault_key(f1) == lu.fault_key(f1_reword) == lu.fault_key(f1_am)
+    assert lu.fault_key(f1) != lu.fault_key(f2)
+    assert lu.fault_key(f1) != lu.fault_key(f1_para2)
+    s1 = {"kind": "staleName", "sr": "312.3", "art_num": "3", "site": "SR 312.3 Art. 3",
+          "detail": "old wording", "evidence": {"type": "mechanical", "rule": "stale_body:EAV"}}
+    s1_reword = {**s1, "detail": "new wording"}
+    s2 = {**s1, "evidence": {"type": "mechanical", "rule": "stale_body:EZV"}}
+    assert lu.fault_key(s1) == lu.fault_key(s1_reword) and lu.fault_key(s1) != lu.fault_key(s2)
+
+    # FR/IT-only future consolidations are flagged as incomplete parity, while a future-only
+    # act with all three scheduled texts (absent from live DE / future_srs) is NOT flagged.
+    fut = {"de": {"100": {}, "300": {}}, "fr": {"100": {}, "200": {}, "300": {}}, "it": {"100": {}, "300": {}}}
+    missing, _ = lu.incomplete_parity_future(["100"], fut, {"active_by_sr": {}})
+    assert "200" in missing and "300" not in missing
+
+    # resolved_date uses the German consolidation date for reference/brokenIngress findings,
+    # and keeps the cross-language date for parity findings.
+    rf = {"kind": "danglingRef", "family": "reference", "sr": "100", "dst_sr": "200"}
+    assert lu.resolved_date(rf, {}, {"future_date": "2027-01-01"}) == "2027-01-01"
+    dst_split = {"future_date": "2027-01-01", "future_date_by_lang": {"fr": "2027-01-01", "de": "2028-01-01"}}
+    assert lu.resolved_date(rf, {}, dst_split) == "2028-01-01"
+    # Source with FR-only future text does not shadow the target's DE resolution date.
+    src_fr_only = {"future_date": "2027-01-01", "future_date_by_lang": {"fr": "2027-01-01"}}
+    assert lu.resolved_date(rf, src_fr_only, dst_split) == "2028-01-01"
+    pf = {"kind": "trilingualNumMismatch", "family": "parity", "sr": "100"}
+    assert lu.resolved_date(pf, dst_split) == "2027-01-01"
+
+    # Transitional savings regex recognizes Art. 10bis (attached), not "Artikel 10 bis auf Weiteres".
+    xml_dir = tmp_path / "fut"
+    xml_dir.mkdir()
+    (xml_dir / "900.1.xml").write_text(
+        "<akomaNtoso><transitional>"
+        "<p>Artikel 10<sup>bis</sup> in der Fassung vom 1. Januar 2020 bleibt anwendbar.</p>"
+        "</transitional></akomaNtoso>",
+        encoding="utf-8",
+    )
+    (xml_dir / "900.1.xml.url").write_text("https://x/900.1.xml\n", encoding="utf-8")
+    (xml_dir / "900.2.xml").write_text(
+        "<akomaNtoso><transitional>"
+        "<p>Artikel 10 bis auf Weiteres in der Fassung vom 1. Januar 2020 bleibt anwendbar.</p>"
+        "</transitional></akomaNtoso>",
+        encoding="utf-8",
+    )
+    (xml_dir / "900.2.xml.url").write_text("https://x/900.2.xml\n", encoding="utf-8")
+    cat = {"active_by_sr": {
+        "900.1": {"future_xml": {"de": "https://x/900.1.xml"}},
+        "900.2": {"future_xml": {"de": "https://x/900.2.xml"}},
+    }}
+    assert lu._collect_transitional_preserved(xml_dir, cat) == {
+        ("900.1", "10bis"): {"900.1"},
+        ("900.2", "10"): {"900.2"},
+    }
