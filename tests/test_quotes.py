@@ -246,6 +246,20 @@ def test_xml_from_a_url_the_catalog_no_longer_lists_is_ignored(tiny_corpus):
 
 
 @pytest.mark.corpus_free
+def test_unlisted_corrupt_xml_is_reported_unavailable(tiny_corpus):
+    (tiny_corpus / "catalog.json").write_text(json.dumps({"active_by_sr": {"999.1": {
+        "xml": {"de": "https://fedlex/live-de"}}}}))
+    (tiny_corpus / "xml/de/999.1.xml.url").write_text("https://fedlex/live-de")
+    # Unlisted upcoming XML with no .url marker is still searchable; if corrupt, it must fail a superseded mark.
+    (tiny_corpus / "xml_future/de/999.1.xml").write_text("<broken", encoding="utf-8")
+    cq.catalog_acts.cache_clear()
+    cq.load_act.cache_clear()
+    [r] = cq.check([{"source": "s", "id": "a", "lang": "de", "srs": ["999.1"], "text": "gibt es nicht",
+                     "status": "superseded"}])
+    assert not r["ok"] and r["unavailable"] == ["999.1 upcoming"]
+
+
+@pytest.mark.corpus_free
 def test_summary_case_is_no_evidence():
     quoted = {"id": "A", "where": "live", "de": "x", "findings": ["SR 1 Art. 1"]}
     summary = {"id": "B", "where": "upcoming", "de": "Art. 1 → Art. 2", "findings": ["SR 2 Art. 1"],
@@ -312,6 +326,43 @@ def test_harvest_apply_rewrites_the_review_file_in_place(tiny_corpus, monkeypatc
     assert (after.st_ino, after.st_uid, after.st_gid, after.st_mode) == \
         (before.st_ino, before.st_uid, before.st_gid, before.st_mode)
     assert [f.name for f in tiny_corpus.iterdir() if f.name.startswith("r.json")] == ["r.json"]  # no staging file
+
+
+@pytest.mark.corpus_free
+def test_site_srs_and_eid_edge_cases():
+    # Subdivision paths and ELI paths must not be read as SR numbers; 4-digit years are not truncated.
+    assert cq.site_srs("SR 142.312 Art. 3 Abs. 2/b/2 (eli/oc/2011/364) / 2020") == ["142.312"]
+    assert cq.site_srs("SR 101 / 220") == ["101", "220"]
+    # Extended, spaced, and letter+ordinal article numbers (and trailing-digit rejection).
+    assert cq.site_eid("SR 101 Art. 12bis") == "art_12_bis"
+    assert cq.site_eid("SR 101 Art. 12 bis") == "art_12_bis"
+    assert cq.site_eid("SR 101 Art. 30a quinquies") == "art_30_a_quinquies"
+    assert cq.site_eid("SR 101 Art. 51undecies") == "art_51_undecies"
+    assert cq.site_eid("SR 101 Art. 12nonies") == "art_12_nonies"
+    assert cq.site_eid("SR 951.311 Art. 126ztredecies") == "art_126_z_tredecies"
+    assert cq.site_eid("SR 101 Art. 12a1") == ""
+
+
+@pytest.mark.corpus_free
+def test_literal_brackets_duplicate_eid_direct_note_and_corrupt_xml(tiny_corpus):
+    dup1 = make_article_xml("art_86_k", "<b>Art. 86k</b>", body_xml=make_para_xml(
+        "art_86_k", "1", "Erster Artikel<authorialNote>[BS 4 103; AS 1958 93]</authorialNote> gilt."))
+    dup2 = make_article_xml("art_86_k", "<b>Art. 86l</b>", body_xml=make_para_xml(
+        "art_86_k", "1", "Zweiter Artikel mit gleicher eId."))
+    (tiny_corpus / "xml/de/999.3.xml").write_text(make_akn_xml(articles_xml=dup1 + dup2, sr="999.3"), encoding="utf-8")
+    (tiny_corpus / "xml/de/999.4.xml").write_text("<akomaNtoso><broken", encoding="utf-8")
+    cq.load_act.cache_clear()
+    # Direct text inside <authorialNote> (without a child <p>) and literal bracketed citation
+    assert cq.find("[BS 4 103; AS 1958 93]", "de", "999.3", "art_86_k") == {"version": "live", "eid": "art_86_k"}
+    # A purely bracketed fake remark plus punctuation must not match a stray '.'
+    assert cq.find("[BS 999 FAKE].", "de", "999.3", "art_86_k") is None
+    assert cq.pieces("[only a remark].") == []
+    # Duplicate eIds are both retained rather than dropping the second article
+    assert cq.find("Erster Artikel gilt.", "de", "999.3", "art_86_k")
+    assert cq.find("Zweiter Artikel mit gleicher eId.", "de", "999.3", "art_86_k")
+    # Corrupt XML returns None instead of crashing with ParseError
+    assert cq.load_act("999.4", "de", "live") is None
+    assert cq.find("anything", "de", "999.4") is None
 
 
 def test_all_quotes_are_verbatim_fedlex_text():
