@@ -1156,3 +1156,128 @@ def test_vd_date_norm_and_parser_state_machine_fixes(monkeypatch):
     ] + _filler(220, 12)
     a_ret, _ = _parse_pdf(monkeypatch, [p_ret], canton="ZH")
     assert [u["site"] for u in a_ret["units"]] == ["§ 1", "§ 2", "Art. 1", "§ 3–5", "§ 6"]
+
+
+def test_pdf_label_that_skips_ahead_must_be_followed(monkeypatch):
+    """A line that opens with a cited article ('Art. 30. Pour autoriser …' in a list of Civil Code articles
+    after Art. 2) is no label when the labels go on from the number before it (JU 211.1, CT-46bbc5894e, whose
+    Art. 21 was filed under 'Art. 30 al. 1'); a label that skips repealed articles still counts."""
+    p0 = [_line(100, ["Loi", "sur", "les", "tests"]),
+          _line(130, ["Art.", "1", "Le", "juge", "est", "compétent", "dans", "les", "cas", "suivants", ":"]),
+          _line(144, ["Art.", "30.", "Pour", "autoriser", "les", "changements", "de", "nom", "."]),
+          _line(158, ["Art.", "78.", "Pour", "dissoudre", "une", "association", "."]),
+          _line(180, ["Art.", "2", "Le", "notaire", "reçoit", "les", "testaments", "."]),
+          _line(200, ["Art.", "5", "Les", "corporations", "sont", "reconnues", "."]),
+          _line(220, ["Art.", "6", "Le", "Gouvernement", "édicte", "."])] + _filler(250, 12)
+    act, sites = _parse_pdf(monkeypatch, [p0], canton="JU", lang="fr")
+    assert "Art. 30. Pour autoriser" in sites["Art. 1"] and "Art. 78." in sites["Art. 1"]
+    assert sites["Art. 2"] == "Le notaire reçoit les testaments ."
+    assert sites["Art. 5"] == "Les corporations sont reconnues ."  # Art. 3–4 repealed: the skip holds
+    assert not any(s.startswith(("Art. 30", "Art. 78")) for s in sites)
+
+
+def test_pdf_change_table_does_not_veto_a_label(monkeypatch):
+    """The table of amendments at the end lists a repealed article again ('Art. 11'); it does not make the
+    label after the repealed articles a citation (BE 762.415, here: Art. 2–3 gone, Art. 4 jumps from Art. 1
+    and the table lists Art. 3)."""
+    p0 = [_line(100, ["Verordnung", "über", "Tests"]),
+          _line(130, ["Art.", "1", "Verteilung"]),
+          _line(144, [("1", SMALL), "Das", "Amt", "berechnet", "das", "Angebot", "."]),
+          _line(188, ["Art.", "4", "Inkrafttreten"]),
+          _line(202, [("1", SMALL), "Diese", "Verordnung", "tritt", "in", "Kraft", "."]),
+          _line(230, ["Änderungstabelle", "-", "Nach", "Beschluss"]),
+          _line(244, ["Art.", "3", "aufgehoben"])] + _filler(270, 12)
+    act, sites = _parse_pdf(monkeypatch, [p0])
+    assert sites["Art. 4 Abs. 1"] == "Diese Verordnung tritt in Kraft ."
+
+
+def test_pdf_annex_articles_do_not_veto_a_main_label(monkeypatch):
+    """An annex numbers its articles afresh: its 'Art. 2' does not make the main text's 'Art. 5' (after
+    repealed Art. 2–4) a citation."""
+    p0 = [_line(100, ["Verordnung", "über", "Tests"]),
+          _line(130, ["Art.", "1", "Das", "Amt", "berechnet", "das", "Angebot", "."]),
+          _line(160, ["Art.", "5", "Diese", "Verordnung", "tritt", "in", "Kraft", "."]),
+          _line(190, ["Anhang"]),
+          _line(210, ["Art.", "1", "Die", "Parteien", "vereinbaren", "."]),
+          _line(230, ["Art.", "2", "Die", "Vereinbarung", "gilt", "."])] + _filler(260, 12)
+    act, sites = _parse_pdf(monkeypatch, [p0])
+    assert sites["Art. 5"] == "Diese Verordnung tritt in Kraft ."
+    assert "Diese Verordnung" not in sites["Art. 1"]
+
+
+def test_pdf_label_without_period_and_accented_margin_word(monkeypatch):
+    """'Art 26' without its period is the next label (JU 441.21, CT-699ab80c05; here 'Art 2'); a margin word
+    whose accent makes its box nearly body height ('d’utilité' beside 'Art. 21', JU 935.52) does not hide the
+    label."""
+    margin = 0.9 * BODY
+    p0 = [_line(100, ["Loi", "sur", "les", "archives"]),
+          _line(130, ["Art.", "1", "L'accès", "peut", "être", "restreint", "."]),
+          _line(150, ["Art", "2", "La", "loi", "sur", "l'information", "est", "applicable", "."]),
+          _line(170, ["Art.", "3", "Les", "données", "sont", "conservées", "."])] + _filler(200, 12)
+    left = _line(170, [("d’utilité", margin)], x=10.0)
+    p0[3] = left + p0[3]
+    act, sites = _parse_pdf(monkeypatch, [p0], canton="JU", lang="fr")
+    assert sites["Art. 2"] == "La loi sur l'information est applicable ."
+    assert "Art 2" not in sites["Art. 1"]
+    assert sites["Art. 3"].startswith("Les données sont conservées .")  # (the filler lines follow)
+
+
+def test_pdf_annex_mention_mid_page_keeps_the_look_ahead(monkeypatch):
+    """'Anhang 2 ist Bestandteil' in the middle of a page is text, not an annex heading: the label that follows
+    still shows that 'Art. 5' at the start of a line was cited."""
+    p0 = [_line(100, ["Verordnung", "über", "Tests"]),
+          _line(130, ["Art.", "1", "Das", "Amt", "wendet", "an", ":"]),
+          _line(144, ["Art.", "5.", "Die", "Gebühren", "werden", "erhoben", "."]),
+          _line(158, ["Anhang", "2", "ist", "Bestandteil"]),
+          _line(180, ["Art.", "2", "Diese", "Verordnung", "tritt", "in", "Kraft", "."])] + _filler(210, 12)
+    act, sites = _parse_pdf(monkeypatch, [p0])
+    assert sites["Art. 2"].startswith("Diese Verordnung tritt in Kraft .")
+    assert "Art. 5" not in sites
+
+
+def test_pdf_label_without_period_is_no_law_citation(monkeypatch):
+    """'Art 2 LAMal …' at the start of a line cites the federal act; it is no label without its period."""
+    p0 = [_line(100, ["Loi", "sur", "les", "tests"]),
+          _line(130, ["Art.", "1", "Sont", "applicables", ":"]),
+          _line(144, ["Art", "2", "LAMal", "et", "les", "dispositions", "cantonales", "."]),
+          _line(170, ["Art.", "2", "Le", "Gouvernement", "édicte", "."])] + _filler(200, 12)
+    act, sites = _parse_pdf(monkeypatch, [p0], canton="JU", lang="fr")
+    assert "LAMal" in sites["Art. 1"]
+    assert sites["Art. 2"].startswith("Le Gouvernement édicte .")
+
+
+def test_pdf_embedded_agreement_does_not_veto_the_outer_label(monkeypatch):
+    """An agreement quoted in full ('folgenden Wortlaut:') numbers its §§ afresh: its § 2 does not make the
+    act's own § 5 (after repealed §§ 2–4) a citation."""
+    p0 = [_line(100, ["Gesetz", "über", "Tests"]),
+          _line(130, ["§", "1", "Der", "Kanton", "tritt", "bei", "."]),
+          _line(160, ["§", "5", "Die", "Vereinbarung", "hat", "folgenden", "Wortlaut", ":"]),
+          _line(190, ["§", "1", "Die", "Parteien", "vereinbaren", "."]),
+          _line(210, ["§", "2", "Die", "Vereinbarung", "gilt", "."])] + _filler(240, 12)
+    act, sites = _parse_pdf(monkeypatch, [p0], canton="ZH")
+    assert any(s.startswith("§ 5") for s in sites)
+    assert "folgenden Wortlaut" not in sites["§ 1"]
+
+
+def test_pdf_law_citation_is_no_look_ahead_evidence(monkeypatch):
+    """'Art. 3 LAMal est applicable.' at the start of a line cites the federal act: it does not make the act's
+    own 'Art. 5' (after repealed Art. 2–4) a citation."""
+    p0 = [_line(100, ["Loi", "sur", "les", "tests"]),
+          _line(130, ["Art.", "1", "Le", "canton", "subventionne", "."]),
+          _line(160, ["Art.", "5", "Le", "Gouvernement", "décide", ":"]),
+          _line(174, ["Art.", "3", "LAMal", "est", "applicable", "."]),
+          _line(200, ["Art.", "6", "La", "présente", "loi", "entre", "en", "vigueur", "."])] + _filler(230, 12)
+    act, sites = _parse_pdf(monkeypatch, [p0], canton="JU", lang="fr")
+    assert sites["Art. 5"].startswith("Le Gouvernement décide :")
+    assert "Le Gouvernement" not in sites["Art. 1"]
+
+
+def test_pdf_label_without_period_is_no_joined_citation(monkeypatch):
+    """'Art 2 et 3 de la loi …' at the start of a line cites two articles; it is no label without its period."""
+    p0 = [_line(100, ["Loi", "sur", "les", "tests"]),
+          _line(130, ["Art.", "1", "Sont", "applicables", ":"]),
+          _line(144, ["Art", "2", "et", "3", "de", "la", "loi", "fédérale", "."]),
+          _line(170, ["Art.", "2", "Le", "Gouvernement", "édicte", "."])] + _filler(200, 12)
+    act, sites = _parse_pdf(monkeypatch, [p0], canton="JU", lang="fr")
+    assert "et 3 de la loi" in sites["Art. 1"]
+    assert sites["Art. 2"].startswith("Le Gouvernement édicte .")

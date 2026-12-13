@@ -85,6 +85,11 @@ ART_LABEL_RE = re.compile(
     rf"^\s*(?:(?:Art(?:\.|icle|icolo|ikel)\s*(?P<n>\d+{_ART_SFX}?)(?:(?<=\d)(?:er|e))?(?![\w])\.?)|"
     rf"(?P<prem>Article\s+premier|Articolo\s+unico|Article\s+unique|Einziger\s+Artikel)|"
     rf"(?:§\s*(?P<p>\d+{_ART_SFX}?)(?![\w])\.?))")
+# a law's abbreviation after a cited article ('Art 2 LAMal', 'Art 5 ZGB'): two capitals in one word
+LAW_ABBR_RE = re.compile(r"^[A-ZÄÖÜÉ][\wäöüéè]*[A-ZÄÖÜÉ][\wäöüéè]*(?![\w])")
+# a cited article joined to another ('Art 2 et 3', 'Art 2 à 4', 'Art 2, 5'): no label
+NUM_CONT_RE = re.compile(r"^(?:(?:et|à|und|bis|e|a|ou|oder)\s+\d|[,–-]\s*\d)")
+ART_NODOT_RE = re.compile(r"^\s*Art\s+(?P<n>\d+)(?P<p>)?(?P<prem>)?(?![\w.,])")
 PARA_NUM_RE = re.compile(rf"^\d{{1,3}}[a-z]?(?:\s?{LATIN})?$")
 SR_IN_TEXT_RE = re.compile(r"\((?:SR|RS)\s*(\d{1,3}(?:\.\d+)+|\d{3})\)")
 RS_NUM_RE = re.compile(r"\b(?:RS|SR)\s*(\d{1,3}(?:\.\d+)+|\d{3})\b")
@@ -644,8 +649,10 @@ def page_lines(pg: dict, bh: float) -> list[list[tuple]]:
         xs0 = sorted(w[0] for w in full)
         xs1 = sorted(w[2] for w in full)
         lo, hi = xs0[len(xs0) // 50], xs1[-1 - len(xs1) // 50]
-        words = [w for w in words if not ((w[3] - w[1]) <= 0.88 * bh and not FN_NUM_RE.match(w[4])
-                                          and (w[0] >= hi - 1 or w[2] <= lo + 1))]
+        # left of the column, any type below body size counts: an accent makes a margin word's box nearly
+        # as tall as body text ('d’utilité' 10.0 against 11.1 beside 'Art. 21' in JU 935.52)
+        words = [w for w in words if not (not FN_NUM_RE.match(w[4]) and (
+            ((w[3] - w[1]) <= 0.88 * bh and w[0] >= hi - 1) or ((w[3] - w[1]) < 0.95 * bh and w[2] <= lo + 1)))]
     # lines: words whose vertical centres lie within half a body line of each other
     words.sort(key=lambda w: ((w[1] + w[3]) / 2, w[0]))
     lines: list[list[tuple]] = []
@@ -845,6 +852,49 @@ def parse_pdf(pdf: Path, meta: dict) -> dict:
         return None
 
     # 2. body: article labels, paragraph numbers, markers
+    # The lines that open with an article label, read ahead: a label that skips ahead ('Art. 30. Pour
+    # autoriser …' in a list of Civil Code articles after Art. 10b) holds only if the next label that could
+    # follow either number follows it, not the label before the skip (Art. 14, 15, … in JU 211.1).
+    ahead: list[tuple[int, str, int]] = []  # (body index, symbol, number)
+    scope = 0  # an annex numbers its articles afresh: its labels say nothing about the main text's
+    scope_at: list[int] = []
+    embeds: list[int] = []  # lines that end in 'folgenden Wortlaut:': a quoted agreement follows
+    prev_pi = -1
+    for bi, (pi0, l) in enumerate(body):
+        if CHANGE_TABLE_RE.match(" ".join(w[4] for w in l[:3])):
+            break  # where the loop below stops: the tables of amendments list articles too
+        text = " ".join(w[4] for w in l)
+        nw = len(text.split())
+        # as the loop below takes an annex heading: a short line, at the top of a page unless it is very short
+        if ANNEX_RE.match(text) and nw <= 8 and not re.search(r"[.,;:]$", text) and (pi0 != prev_pi or nw <= 3):
+            scope += 1
+        prev_pi = pi0
+        scope_at.append(scope)
+        if EMBEDDED_TEXT_RE.search(text):
+            embeds.append(bi)
+        lm0 = ART_LABEL_RE.match(text)
+        if lm0 and not lm0.group("prem") and not re.match(r"^\s*Artikel", text) \
+                and not CITATION_TAIL_RE.match(text[lm0.end():].strip()) \
+                and not LAW_ABBR_RE.match(text[lm0.end():].strip()):
+            n0 = re.match(r"\d+", lm0.group("n") or lm0.group("p") or "")
+            if n0:
+                ahead.append((bi, "§" if lm0.group("p") else "Art.", int(n0.group())))
+
+    def skip_holds(bi: int, sym: str, last: int, n: int) -> bool:
+        """Whether a label n after label `last` starts the act's next run of labels, not a citation."""
+        for bj, s2, m in ahead:
+            if bj <= bi or s2 != sym:
+                continue
+            if bi < len(scope_at) and scope_at[bj] != scope_at[bi]:
+                break  # an annex starts before it: its articles are numbered afresh
+            if m <= min(3, last) and any(bi <= be < bj for be in embeds):
+                break  # an agreement quoted in full numbers afresh from its § 1: it says nothing of ours
+            if last < m < n:
+                return False  # the labels go on from `last`: n was cited at the start of a line
+            if n < m <= n + 30:
+                return True
+        return True
+
     units = act["units"]
     art, para, trans = "", "", False
     last_art_int = -1
@@ -854,7 +904,7 @@ def parse_pdf(pdf: Path, meta: dict) -> dict:
     cur_unit: dict | None = None
     prev_page = -1
     last_marker = 0
-    for pi, l in body:
+    for bi, (pi, l) in enumerate(body):
         if CHANGE_TABLE_RE.match(" ".join(w[4] for w in l[:3])):
             break  # LexWork PDFs end with tables of amendments, not text
         first_on_page = pi != prev_page
@@ -925,6 +975,13 @@ def parse_pdf(pdf: Path, meta: dict) -> dict:
                 label_sym = rsym
                 cur_unit = None
         lm = None if (am or rm) else ART_LABEL_RE.match(line)
+        if lm is None and not (am or rm) and label_sym in ("", "Art.") and last_art_int >= 0:
+            # 'Art 26 La loi …' (JU 441.21): a label without its period, taken only as the next number
+            nm = ART_NODOT_RE.match(line)
+            tail = line[nm.end():].strip() if nm else ""
+            if nm and int(nm.group("n")) == last_art_int + 1 and not CITATION_TAIL_RE.match(tail) \
+                    and not LAW_ABBR_RE.match(tail) and not NUM_CONT_RE.match(tail):
+                lm = nm
         if lm and not re.match(r"^\s*Artikel", line):  # 'Artikel 5 Absatz 3 …' in a recital: no label
             num = "1" if lm.group("prem") else norm_art(lm.group("n") or lm.group("p") or "")
             n_int = int(re.match(r"\d+", num).group()) if re.match(r"\d+", num) else 0
@@ -934,6 +991,8 @@ def parse_pdf(pdf: Path, meta: dict) -> dict:
             # of label ('Art. 28 VAV' in a ZH act of §§), and what follows is a heading, a paragraph or
             # nothing ('Art. 5 Zweck', 'Art. 5 1 Der …'), not '… des Gesetzes' or 'Absatz 3 der …'
             ok = n_int <= 3 if last_art_int < 0 else last_art_int <= n_int <= last_art_int + 30
+            if ok and last_art_int >= 0 and n_int > last_art_int + 1:
+                ok = skip_holds(bi, sym, last_art_int, n_int)
             sym_ok = not label_sym or sym == label_sym
             if (not ok or not sym_ok) and outer_state is not None and sym == outer_state[0] \
                     and outer_state[1] <= n_int <= outer_state[1] + 30 and not CITATION_TAIL_RE.match(rest):
