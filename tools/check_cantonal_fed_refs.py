@@ -588,7 +588,9 @@ class TicinoTitles:
     def __init__(self, active: dict):
         self.by_date: dict[str, dict[str, set[str]]] = {}
         for sr, meta in active.items():
-            title = (meta.get("titles") or {}).get("it", "").replace("’", "'").lower()
+            # Mirror the TI parser's whitespace normalization (e.g. SR 741.811).
+            raw = (meta.get("titles") or {}).get("it", "")
+            title = " ".join(raw.split()).replace("’", "'").lower()
             # The catalog puts the date after the type of instrument. TI also puts it
             # after the title, on either side of the parenthesised abbreviation.
             head = re.match(r"(legge(?: federale)?|ordinanza) ", title)
@@ -800,10 +802,19 @@ def check_act(act: dict, fed: FederalModel, stats: Counter, ti_titles: TicinoTit
                 groups = attributed_groups(before, IT)
                 if not groups or not re.fullmatch(r"\s+(?:della\s+|dell['’]\s*)", before[groups[-1].end():], re.I):
                     continue
-                if (CITES_REPEAL_RE.search(before[:groups[0].start()])
-                        or IT.outside_main_re.search(before[groups[0].start():])):
+                first = groups[0].start()
+                # A version qualifier can trail the date. Limit it to the immediate
+                # suffix so another citation in the same unit cannot suppress this one.
+                prefix = FN_RE.sub("", before[:first])
+                if (CITES_REPEAL_RE.search(prefix[-80:])
+                        or HISTORICAL_VERSION_RE.search(before[first:])
+                        or HISTORICAL_VERSION_RE.match(text[end:].lstrip(" ,("))):
+                    stats["historical_version"] += 1
                     continue
-                check_articles(unit, sr, text[groups[0].start():end], [grp[1] for grp in groups],
+                if IT.outside_main_re.search(before[first:]):
+                    stats["outside_main"] += 1
+                    continue
+                check_articles(unit, sr, text[first:end], [grp[1] for grp in groups],
                                {"matched_title": text[start:end]})
         prev_end, prev_sr_end, prev_names_act = 0, 0, False
         for m in FN_RE.finditer(text):

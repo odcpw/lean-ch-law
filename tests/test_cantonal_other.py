@@ -658,6 +658,16 @@ def test_ticino_dated_titles_without_rs():
         assert not list(titles.matches(other))
     assert not list(cf.TicinoTitles({"999.1": law, "999.2": law}).matches(dated))
 
+    # Catalogue spacing can differ from the normalized Ticino text (e.g. SR 741.811).
+    extra_space = {"titles": {"it": law["titles"]["it"].replace("1981 ", "1981  ")}}
+    assert list(cf.TicinoTitles({"999.1": extra_space}).matches(dated)) == [(0, len(dated), "999.1")]
+
+    for text in ("abrogazione⟦fn:ftn1⟧ degli articoli 12 della " + dated,
+                 "art. 12 della " + dated + ", nel tenore del 1 gennaio 2000⟦fn:1⟧",
+                 "art. 12 della " + dated + " (nella versione del 1 gennaio 2000)"):
+        act = _act("it", text, {"ftn1": "RU 2001 123", "1": "RS 999.1"}, "TI")
+        assert not cf.check_act(act, _Fed(), Counter(), titles)
+
 
 # --- checker: fetch records and canton filter ------------------------------------------------------------
 
