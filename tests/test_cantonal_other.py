@@ -945,6 +945,13 @@ def test_parse_cantonal_other_regex_and_safety_hardening(tmp_path, monkeypatch):
     assert pco.ART_LABEL_RE.match("Art. 3 a 5 della legge").group("n") == "3"
     assert pco.ART_LABEL_RE.match("§ 8 bis 12").group("p") == "8"
     assert pco.ART_LABEL_RE.match("Art. 12 bis Titre").group("n") == "12 bis"
+    assert pco.ART_LABEL_RE.match("Art. 12 ter 2").group("n") == "12 ter"
+    assert pco.ART_LABEL_RE.match("Art. 12 quater 3").group("n") == "12 quater"
+    assert pco.ART_LABEL_RE.match("Art. 1er").group("n") == "1"
+    assert pco.LABEL_ONLY_RE.match("§ 5 a")
+    assert pco.LABEL_ONLY_RE.match("§ 5 bis.")
+    assert pco.REPEALED_RANGE_RE.match("Art. 1e2") is None
+    assert pco.REPEALED_RANGE_RE.match("Art. 1 e 2") is not None
     # FEDLEX_ELI_RE covers Roman-numeral BS volumes, trailing '_', and '-2' suffixes.
     assert pco.FEDLEX_ELI_RE.search("https://fedlex.data.admin.ch/eli/cc/VI/142_141_127").group(1) == "VI/142_141_127"
     assert pco.FEDLEX_ELI_RE.search("https://fedlex.data.admin.ch/eli/cc/49/1003_1028_").group(1) == "49/1003_1028_"
@@ -978,6 +985,11 @@ def test_parse_cantonal_other_regex_and_safety_hardening(tmp_path, monkeypatch):
 
 def test_fetch_cantonal_other_url_encoding_and_vd_validation(tmp_path):
     assert fco.source_url("NE", "word_htm", {"sn": "10/1"}, "fr").endswith("/10%2F1.htm")
+    assert fco.source_url("GE", "word_htm", {"sn": "D 1 05/1"}, "fr").endswith("/rsg_d1_05%2F1.htm")
+    assert fco.public_link("GE", "word_htm", {"sn": "D 1 05#1"}, "fr").endswith("/rsg_d1_05%231.htm")
+    for bad_sn in ("", "_index", "_fetch", ".", "..", "! 1"):
+        with pytest.raises(ValueError):
+            fco.safe_name(bad_sn)
     assert "/10%2F1?" in fco.public_link("VD", "vd_blv", {"sn": "10/1", "vd_id": "9"}, "fr")
     http = _FakeHttp({"CONSOLIDE": ["not-a-dict", {"versionType": "ACTUELLE", "htmlId": "h/1", "titre": "T"}]})
     vid, _, extra = fco.fetch_vd_act(http, {"sn": "10.1", "vd_id": "9", "title": "T"})
@@ -994,6 +1006,30 @@ def test_fetch_cantonal_other_url_encoding_and_vd_validation(tmp_path):
     assert stats["complete"] is True
     assert (be_dir / "1.1.json").exists() and not (be_dir / "1.1.pdf").exists()
     assert (be_dir / "stray_dir").is_dir()
+    # Unsafe stems are recorded per act without aborting subsequent acts in either fetch loop.
+    bad_lw_index = {"1": [
+        {"systematic_number": "! 1", "title": "Bad", "structured_document_id": 1},
+        {"systematic_number": "1.2", "title": "Good", "structured_document_id": 8},
+    ]}
+    http3 = _FakeHttp({"lightweight_index": bad_lw_index, "show_as_json":
+                       {"text_of_law": {"systematic_number": "1.2", "selected_version": {"structured_document_id": 8}}}})
+    stats_lw = fco.fetch_canton(http3, "BE", tmp_path / "lw", None, False)
+    assert stats_lw["complete"] is False and stats_lw["fetched"] == 1
+    assert [sn for sn, _ in stats_lw["failed"]] == ["! 1"]
+    assert (tmp_path / "lw" / "BE" / "1.2.json").exists()
+    http4 = _FakeHttp({
+        "recueil-systematique?": [
+            {"typeElement": "ACTE", "atelierId": "1", "code": "! 1", "libelle": "Bad"},
+            {"typeElement": "ACTE", "atelierId": "2", "code": "10.1", "libelle": "Good"},
+        ],
+        "recueil-systematique": [{"code": "1"}],
+        "CONSOLIDE": [{"versionType": "ACTUELLE", "htmlId": "h2", "titre": "Good"}],
+        "/html": b'<div class="akn-act">ok</div>',
+    })
+    stats_vd = fco.fetch_canton(http4, "VD", tmp_path / "vd", None, False)
+    assert stats_vd["complete"] is False and stats_vd["fetched"] == 1
+    assert [sn for sn, _ in stats_vd["failed"]] == ["! 1"]
+    assert (tmp_path / "vd" / "VD" / "10.1.html").exists()
 
 
 def test_fetch_canton_keeps_old_format_body_on_failed_replacement(tmp_path, monkeypatch):
@@ -1069,15 +1105,18 @@ def test_vd_date_norm_and_parser_state_machine_fixes(monkeypatch):
     _, _, extra = fco.fetch_vd_act(http, {"sn": "101.01", "vd_id": "1", "title": "T"})
     assert extra["date_of_decision"] == "2003-04-14"
 
-    # parse_word_html resets last_art_int on annexes so Art. 2 of an annex is not dropped after Art. 10.
+    # parse_word_html resets art/para/trans/last_art_int on annexes so Art. 2 is not dropped and trans does not leak.
     html = (b"<html><body>"
+            b"<p>Dispositions finales</p>"
             b"<p><b>Art. 10</b> Dix.</p>"
             b"<p><b>Annexe</b></p>"
             b"<p><b>Art. 1</b> Un.</p>"
             b"<p><b>Art. 2</b> Deux.</p>"
             b"</body></html>")
     act = pco.parse_word_html(html, _meta("NE", "1", "word_htm", "fr"))
-    assert list(dict.fromkeys(u["site"] for u in act["units"])) == ["Art. 10", "Art. 1", "Art. 2"]
+    assert list(dict.fromkeys(u["site"] for u in act["units"])) == ["Ingress", "Art. 10", "Annexe", "Art. 1", "Art. 2"]
+    assert next(u for u in act["units"] if u["site"] == "Art. 10")["transitional"] is True
+    assert next(u for u in act["units"] if u["site"] == "Art. 1")["transitional"] is False
 
     # parse_pdf advances past standalone repealed-range headers (ZH 230) and handles embedded
     # agreements introduced by 'folgenden Wortlaut:' that switch § -> Art. and back to § (ZH 410.4).
@@ -1099,3 +1138,21 @@ def test_vd_date_norm_and_parser_state_machine_fixes(monkeypatch):
     ] + _filler(220, 12)
     a410, _ = _parse_pdf(monkeypatch, [p410], canton="ZH")
     assert [u["site"] for u in a410["units"]] == ["§ 1", "§ 2", "Art. 1", "Art. 2", "§ 3"]
+
+    # Oversized ranges (e.g. Art. 1–2025) are ignored; a repealed range restores outer_state.
+    p_cap = [
+        _line(100, ["Art.", "1–2025"]),
+        _line(120, ["Art.", "1", "Zweck"]),
+    ] + _filler(160, 12)
+    a_cap, _ = _parse_pdf(monkeypatch, [p_cap], canton="ZH")
+    assert [u["site"] for u in a_cap["units"]] == ["Ingress", "Art. 1"]
+
+    p_ret = [
+        _line(100, ["§", "1.", "Beitritt."]),
+        _line(120, ["§", "2.", "Die", "Vereinbarung", "hat", "folgenden", "Wortlaut:"]),
+        _line(140, ["Art.", "1", "Zweck"]),
+        _line(160, ["§§", "3–5."]),
+        _line(180, ["§", "6.", "Schluss."]),
+    ] + _filler(220, 12)
+    a_ret, _ = _parse_pdf(monkeypatch, [p_ret], canton="ZH")
+    assert [u["site"] for u in a_ret["units"]] == ["§ 1", "§ 2", "Art. 1", "§ 3–5", "§ 6"]
