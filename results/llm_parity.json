@@ -152,7 +152,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "substantive",
-   "note": "In Abs. 2 let. b, DE ('Projektierung') and IT ('spese di progettazione') exclude planning/design costs for accommodations lacking an SEM financing guarantee (or not completed within the forfeiture deadline), whereas FR excludes 'la mise à exécution du projet' (execution of the project). This contrasts with Abs. 1 let. c of the same article, where FR renders 'Projektierungsarbeiten' as 'la mise sur pied du projet' and separates it from 'la préparation de son exécution'. Unchanged in data/xml_future (2027-01-01)."
+   "note": "In Abs. 2 let. b, DE ('Projektierung') and IT ('spese di progettazione') exclude planning/design costs for accommodations lacking an SEM financing guarantee (or not completed within the forfeiture deadline), whereas FR excludes 'la mise à exécution du projet' (execution of the project). This contrasts with Abs. 1 let. c of the same article, where FR renders 'Projektierungsarbeiten' as 'la mise sur pied du projet' and separates it from 'la préparation de son exécution'. Unchanged in data/xml_future (2027-01-01). The distinction is already in AS 1999 2318 p. 2334 and RO/RU p. 2335 (eli/oc/1999/360), before the office was called SEM."
   }
  },
  {
@@ -282,7 +282,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "substantive",
-   "note": "DE and FR bar a partial waiver of a European patent until the EPO has finally decided on an opposition, a limitation, or a revocation ('eine Beschränkung oder einen Widerruf' / 'de la limitation ou de la révocation'). Despite carrying the same footnote for the 16 Dec. 2005 EPC-2000 revision (RU 2007 6479), IT mentions only the opposition and omits limitation and revocation. Unchanged in data/xml_future (2027-01-01)."
+   "note": "DE and FR bar a partial waiver of a European patent until the EPO has finally decided on an opposition, a limitation, or a revocation ('eine Beschränkung oder einen Widerruf' / 'de la limitation ou de la révocation'). Despite carrying the same footnote for the 16 Dec. 2005 EPC-2000 revision (RU 2007 6479), IT mentions only the opposition and omits limitation and revocation. Unchanged in data/xml_future (2027-01-01). The omission is in the Italian consolidation. RU 2007 6479 p. 6482 (eli/oc/2007/848) ends the sentence with ‘sull’opposizione, sulla limitazione o sulla revoca’, matching DE and FR. The Italian SR PDF of 1 July 2025 p. 50 ends at ‘sull’opposizione’, as does the XML."
   }
  },
  {
@@ -568,7 +568,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "substantive",
-   "note": "DE and FR exempt European patents from filing a translation when the relevant mention is published less than three months before the entry into force of the 16 Dec. 2005 amendment (1 May 2008), whereas IT says 'prima che siano trascorsi tre mesi dall’entrata in vigore' (before three months have elapsed since entry into force), reversing the window to after entry into force. IT also omits the third alternative—publication of the mention of limitation ('Beschränkung' / 'limitation')—present in DE and FR. In data/xml_future (2027-01-01), the eId changes from 'disp_u1/art_148' to 'art_148' (with para_1/para_2), but the IT text is unchanged."
+   "note": "DE and FR exempt European patents from filing a translation when the relevant mention is published less than three months before the entry into force of the 16 Dec. 2005 amendment (1 May 2008), whereas IT says 'prima che siano trascorsi tre mesi dall’entrata in vigore' (before three months have elapsed since entry into force), moving the cutoff to three months after entry into force. IT also omits the third alternative—publication of the mention of limitation ('Beschränkung' / 'limitation')—present in DE and FR. In data/xml_future (2027-01-01), the eId changes from 'disp_u1/art_148' to 'art_148' (with para_1/para_2), but the IT text is unchanged. Both differences are already in the published amendment (AS/RO/RU 2008 1739, eli/oc/2008/251, p. 1739)."
   }
  },
  {
@@ -698,7 +698,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "minor",
-   "note": "DE requires medical representatives to actively present the latest Swissmedic-approved product information ('legen letztere vor'), whereas FR ('qu’ils tiennent à disposition') and IT ('la tengono a disposizione') require only keeping it available. DE is the odd language out (not 'unclear'); no scheduled consolidation exists in data/xml_future for SR 812.212.5."
+   "note": "DE requires medical representatives to actively present the latest Swissmedic-approved product information ('legen letztere vor'), whereas FR ('qu’ils tiennent à disposition') and IT ('la tengono a disposizione') require only keeping it available. DE is the odd language out (not 'unclear'); no scheduled consolidation exists in data/xml_future for SR 812.212.5. The verbs already differ in AS/RO/RU 2001 3477 p. 3481 (eli/oc/2001/519), where the authority is still called the Institute."
   }
  },
  {
@@ -724,7 +724,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "editorial",
-   "note": "In lit. e, FR inserts an explicit minimum qualifier ('durant six mois au moins') that has no counterpart in DE ('während sechs Monaten') or IT ('per sei mesi'), unlike other thresholds in SR 812.212.5 where 'mindestens'/'au moins'/'almeno' are aligned. Because a statutory retention duty operates as a minimum period anyway, the practical effect is minimal; no scheduled consolidation exists in data/xml_future for SR 812.212.5."
+   "note": "In lit. e, FR inserts an explicit minimum qualifier ('durant six mois au moins') that has no counterpart in DE ('während sechs Monaten') or IT ('per sei mesi'), unlike other thresholds in SR 812.212.5 where 'mindestens'/'au moins'/'almeno' are aligned. Because a statutory retention duty operates as a minimum period anyway, the practical effect is minimal; no scheduled consolidation exists in data/xml_future for SR 812.212.5. Only FR has the explicit minimum in the original let. e (eli/oc/2001/519, AS/RO 2001 p. 3486, RU p. 3485). The 2018 change to para. 3 concerns let. b (eli/oc/2018/592)."
   }
  },
  {
@@ -750,7 +750,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "minor",
-   "note": "In lit. h ch. 2 (defining food ingredients with flavouring properties), DE ('zugesetzt wird') and IT ('viene aggiunto') use the indicative ('is added'), whereas FR uses the modal 'peut être ajouté' ('can/may be added'), slightly broadening the definitional criterion from actual to potential addition. No scheduled consolidation exists in data/xml_future for SR 817.022.41."
+   "note": "In lit. h ch. 2 (defining food ingredients with flavouring properties), DE ('zugesetzt wird') and IT ('viene aggiunto') use the indicative ('is added'), whereas FR uses the modal 'peut être ajouté' ('can/may be added'), slightly broadening the definitional criterion from actual to potential addition. No scheduled consolidation exists in data/xml_future for SR 817.022.41. The modal is already present only in FR in AS/RO/RU 2017 1851 p. 1853 (eli/oc/2017/182)."
   }
  },
  {
@@ -776,7 +776,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "minor",
-   "note": "DE conditions entitlement between instruction services on being 'erwerbslos' (unemployed/without gainful work) and IT on being 'senza attività lucrativa' (without gainful activity, which also awkwardly echoes sentence 2's exclusion of 'persone che non esercitano un’attività lucrativa'), whereas FR requires being 'sans revenu' (without income), a literally different and stricter criterion. The 2027-01-01 consolidation in data/xml_future leaves the body text of para. 1bis unchanged in all three languages (only a comma-to-semicolon tweak in DE's second footnote and ellipsis normalization in IT's heading)."
+   "note": "DE conditions entitlement between instruction services on being 'erwerbslos' (unemployed/without gainful work) and IT on being 'senza attività lucrativa' (without gainful activity, which also awkwardly echoes sentence 2's exclusion of 'persone che non esercitano un’attività lucrativa'), whereas FR requires being 'sans revenu' (without income), a literally different and stricter criterion. The 2027-01-01 consolidation in data/xml_future leaves the body text of para. 1bis unchanged in all three languages (only a comma-to-semicolon tweak in DE's second footnote and ellipsis normalization in IT's heading). The earlier first sentence had ‘sans travail’ and ‘disoccupati’ (RO/RU 2016 4277 p. 4305, eli/oc/2016/714). The 2026 replacement has ‘sans revenu’ and ‘senza attività lucrativa’ while DE retains ‘erwerbslos’ (AS/RO/RU 2026 164, annex no. 4, eli/oc/2026/164)."
   }
  },
  {
@@ -854,7 +854,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "minor",
-   "note": "DE ('beschränkter Marktgängigkeit') and FR ('difficilement évaluables ou négociables') refer to limited marketability/tradability, whereas IT writes 'di limitato impatto sul mercato' (limited market impact), a distinct concept. In the enabling statute SR 951.31 Art. 79 Abs. 1 and the parallel 2024 L-QIF rule SR 951.311 Art. 126m Abs. 1, IT instead writes 'con accesso limitato al mercato'; no scheduled consolidation exists in data/xml_future for SR 951.311."
+   "note": "DE ('beschränkter Marktgängigkeit') and FR ('difficilement évaluables ou négociables') refer to limited marketability/tradability, whereas IT writes 'di limitato impatto sul mercato' (limited market impact), a distinct concept. In the enabling statute SR 951.31 Art. 79 Abs. 1 and the parallel 2024 L-QIF rule SR 951.311 Art. 126m Abs. 1, IT instead writes 'con accesso limitato al mercato'; no scheduled consolidation exists in data/xml_future for SR 951.311. The wording already differs in AS/RO/RU 2006 5787 p. 5825 (eli/oc/2006/859)."
   }
  },
  {
@@ -932,7 +932,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "editorial",
-   "note": "FR alone adds 'visés aux art. 107 à 107d' (with 'd' in <i> tags), referring to articles repealed with effect from 1 January 2020 (RO 2019 4459), whereas DE and IT contain no such cross-reference. This is a transitional provision whose deadline expired on 31 December 2022, so the stale extra reference is purely editorial; no scheduled consolidation exists in data/xml_future for SR 951.311."
+   "note": "FR alone adds 'visés aux art. 107 à 107d' (with 'd' in <i> tags), referring to articles repealed with effect from 1 January 2020 (RO 2019 4459), whereas DE and IT contain no such cross-reference. This is a transitional provision whose deadline expired on 31 December 2022, so the stale extra reference is purely editorial; no scheduled consolidation exists in data/xml_future for SR 951.311. The reference occurs only in FR both in the 2019 text (RO 2019 4459 p. 4586, eli/oc/2019/759) and in the replacement paragraph (RO 2021 835, section II, p. 2, eli/oc/2021/835)."
   }
  },
  {
@@ -1036,7 +1036,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "editorial",
-   "note": "In lit. b, IT contains a stray unitalicized 'd' after '53' ('articolo 53 d LICol', likely a remnant of 'della' from the 2013 revision RU 2013 607), whereas DE and FR cite 'Artikel 53 KAG' / 'art. 53 LPCC'. SR 951.31 has no Art. 53d (only Art. 53), so this is a clerical citation typo with no real ambiguity; no scheduled consolidation exists in data/xml_future for SR 951.311."
+   "note": "In lit. b, IT contains a stray unitalicized 'd' after '53' ('articolo 53 d LICol'), whereas DE and FR cite 'Artikel 53 KAG' / 'art. 53 LPCC'. SR 951.31 has no Art. 53d (only Art. 53), so this is a clerical citation typo with no real ambiguity; no scheduled consolidation exists in data/xml_future for SR 951.311. RU 2013 607 p. 627 (eli/oc/2013/117) reads ‘articolo 53 della legge’. RU 2024 73, section I, substitution no. 1 (eli/oc/2024/73), expressly lists Art. 73 para. 2 let. b and replaces ‘della legge’ with ‘LICol’. The extra ‘d’ appears in the Italian SR PDF of 1 March 2024 p. 34 and remains in the XML."
   }
  },
  {
@@ -1062,7 +1062,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "minor",
-   "note": "DE ('zum Zweck der Absicherung') and FR ('à des fins de couverture') restrict a feeder fund's derivatives exclusively to hedging, whereas IT writes 'a fini di garanzia' (for guarantee/collateral purposes) instead of 'a fini di copertura'. In SR 951.311 Art. 37 Abs. 2 lit. a (2024) and throughout SR 951.312 IT uses 'copertura' for hedging, while 'garanzia' denotes collateral/security (e.g. Art. 126p Abs. 1 lit. b); no scheduled consolidation exists in data/xml_future for SR 951.311."
+   "note": "DE ('zum Zweck der Absicherung') and FR ('à des fins de couverture') restrict a feeder fund's derivatives exclusively to hedging, whereas IT writes 'a fini di garanzia' (for guarantee/collateral purposes) instead of 'a fini di copertura'. In SR 951.311 Art. 37 Abs. 2 lit. a (2024) and throughout SR 951.312 IT uses 'copertura' for hedging, while 'garanzia' denotes collateral/security (e.g. Art. 126p Abs. 1 lit. b); no scheduled consolidation exists in data/xml_future for SR 951.311. These terms are already in the amendment introducing Art. 73a (eli/oc/2013/117, AS 2013 p. 628, RO/RU p. 627)."
   }
  },
  {
@@ -1114,7 +1114,7 @@
   "review": {
    "verdict": "confirmed",
    "significance": "minor",
-   "note": "DE ('zur Absicherung von Anlagepositionen') and FR ('servent à couvrir des positions de placement') require the prospectus to state whether derivatives hedge investment positions, whereas IT mistranslates both terms as 'come garanzia di rubriche di investimento' (as a guarantee of investment headings/entries). By contrast, the parallel provision SR 951.312 Art. 49 Abs. 2 correctly renders the same phrase as 'a copertura delle posizioni d’investimento'; no scheduled consolidation exists in data/xml_future for SR 951.311."
+   "note": "DE ('zur Absicherung von Anlagepositionen') and FR ('servent à couvrir des positions de placement') require the prospectus to state whether derivatives hedge investment positions, whereas IT mistranslates both terms as 'come garanzia di rubriche di investimento' (as a guarantee of investment headings/entries). By contrast, the parallel provision SR 951.312 Art. 49 Abs. 2 correctly renders the same phrase as 'a copertura delle posizioni d’investimento'; no scheduled consolidation exists in data/xml_future for SR 951.311. The Italian wording is already in the original ordinance (AS/RO/RU 2006 5787 p. 5817, eli/oc/2006/859)."
   }
  }
 ]
